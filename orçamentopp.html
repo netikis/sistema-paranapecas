@@ -514,10 +514,13 @@
             font-size: 13px;
         }
 
-        /* REGRAS DE IMPRESSÃO */
+        /* REGRAS DE IMPRESSÃO — texto preto e tamanho de leitura na folha A4 */
         @media print {
-            body { background-color: white; padding: 0; }
-            #documento-orcamento { box-shadow: none; padding: 0; }
+            @page { size: A4; margin: 8mm; }
+            html, body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+            #documento-orcamento { box-shadow: none; width: 100% !important; max-width: none !important; padding: 0; }
+            #documento-orcamento th, #documento-orcamento td { font-size: 12pt !important; color: #000 !important; }
+            #documento-orcamento h1 { font-size: 18pt !important; color: #000 !important; }
             .nao-imprimir { display: none !important; }
             input { border: none; background: transparent; padding: 0; margin: 0; }
             .galeria-imagens { grid-template-columns: 1fr 1fr; }
@@ -625,7 +628,7 @@
     </div>
 
     <div class="acoes-finais nao-imprimir">
-        <button class="btn-azul" onclick="window.print()">Imprimir</button>
+        <button class="btn-azul" onclick="imprimirDocumento()">Imprimir</button>
         <button class="btn-roxo" onclick="gerarPDF()">Salvar PDF</button>
         <button onclick="gerarJPEG()">Salvar JPEG</button>
         <button class="btn-limpar" onclick="limparOrcamento()">Limpar orçamento</button>
@@ -1290,6 +1293,8 @@
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, outW, outH);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
             return canvas;
         }
@@ -1314,8 +1319,8 @@
 
         async function aplicarImagemNoOrcamento() {
             try {
-                const canvas = gerarCanvasRecorte(1400);
-                const blob = await canvasParaBlob(canvas, 0.85);
+                const canvas = gerarCanvasRecorte(3200);
+                const blob = await canvasParaBlob(canvas, 0.95);
                 const src = await blobParaDataUrl(blob);
                 if (recortandoIndex > -1 && imagensOrcamento[recortandoIndex]) {
                     imagensOrcamento[recortandoIndex].src = src;
@@ -1525,27 +1530,105 @@
             return true;
         }
 
-        async function capturarDocumentoCanvas() {
+        function prepararCloneHd(doc) {
+            const el = doc.getElementById('documento-orcamento');
+            if (!el) return;
+            el.style.width = '860px';
+            el.style.maxWidth = '860px';
+            el.style.boxSizing = 'border-box';
+            el.style.webkitFontSmoothing = 'auto';
+            el.style.textRendering = 'geometricPrecision';
+            const estilo = doc.createElement('style');
+            estilo.textContent = '#documento-orcamento th, #documento-orcamento td { font-size: 18px !important; color: #000 !important; } #documento-orcamento h1 { font-size: 28px !important; color: #000 !important; } #documento-orcamento label, #documento-orcamento .dados-empresa-doc { font-size: 16px !important; color: #000 !important; }';
+            doc.head.appendChild(estilo);
+        }
+
+        function fatiarCanvasImpressao(canvas) {
+            const alturaPagina = Math.max(1, Math.floor(canvas.width * (281 / 194)));
+            const fatias = [];
+            for (let y = 0; y < canvas.height; y += alturaPagina) {
+                const h = Math.min(alturaPagina, canvas.height - y);
+                const parte = document.createElement('canvas');
+                parte.width = canvas.width;
+                parte.height = h;
+                const ctx = parte.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, parte.width, parte.height);
+                ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+                fatias.push(parte.toDataURL('image/jpeg', 0.97));
+            }
+            return fatias;
+        }
+
+        function imprimirImagemHd(urls) {
+            let frame = document.getElementById('frame-impressao-hd');
+            if (!frame) {
+                frame = document.createElement('iframe');
+                frame.id = 'frame-impressao-hd';
+                frame.setAttribute('aria-hidden', 'true');
+                frame.style.cssText = 'position:fixed;width:0;height:0;border:0;left:0;top:0';
+                document.body.appendChild(frame);
+            }
+            const doc = frame.contentWindow.document;
+            const imagens = urls.map(function (url) { return '<img src="' + url + '">'; }).join('');
+            doc.open();
+            doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Impressão</title><style>@page{size:A4;margin:8mm}html,body{margin:0;padding:0;background:#fff}img{width:100%;height:auto;display:block;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>' + imagens + '</body></html>');
+            doc.close();
+            const disparar = function () {
+                frame.contentWindow.focus();
+                frame.contentWindow.print();
+            };
+            const imgs = doc.images;
+            if (!imgs.length || imgs[imgs.length - 1].complete) disparar();
+            else imgs[imgs.length - 1].onload = disparar;
+        }
+
+        async function imprimirDocumento() {
+            if (typeof html2canvas === 'undefined') {
+                window.print();
+                return;
+            }
+            atualizarCabecalhoDocumento();
+            prepararVisualExportacao();
+            await new Promise(function (r) { setTimeout(r, 150); });
+            let usouHd = false;
+            try {
+                const canvas = await capturarDocumentoCanvas(true);
+                imprimirImagemHd(fatiarCanvasImpressao(canvas));
+                usouHd = true;
+            } catch (erro) {
+                console.error(erro);
+                window.print();
+            } finally {
+                if (usouHd) restaurarVisualExportacao();
+            }
+        }
+
+        async function capturarDocumentoCanvas(hd) {
             const elemento = document.getElementById('documento-orcamento');
             const logo = document.getElementById('logo-empresa');
+            const opcoes = {
+                scale: hd ? 4 : 2,
+                useCORS: true,
+                allowTaint: false,
+                backgroundColor: '#ffffff',
+                logging: false,
+                letterRendering: true,
+                windowWidth: 1100,
+                windowHeight: Math.max(elemento.scrollHeight, 1600),
+                onclone: hd ? prepararCloneHd : undefined
+            };
 
             try {
-                return await html2canvas(elemento, {
-                    scale: 2,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false
-                });
+                return await html2canvas(elemento, opcoes);
             } catch (erro1) {
-                // Em arquivo local a logo pode bloquear a captura; tenta de novo sem ela
                 if (logo) logo.style.visibility = 'hidden';
                 try {
-                    return await html2canvas(elemento, {
-                        scale: 2,
-                        backgroundColor: '#ffffff',
-                        logging: false
-                    });
+                    return await html2canvas(elemento, Object.assign({}, opcoes, {
+                        scale: hd ? 3 : 2,
+                        useCORS: false,
+                        allowTaint: false
+                    }));
                 } finally {
                     if (logo) logo.style.removeProperty('visibility');
                 }
@@ -1559,56 +1642,33 @@
             }
 
             atualizarCabecalhoDocumento();
-            const elemento = document.getElementById('documento-orcamento');
             const cliente = nomeArquivoSeguro(document.getElementById('nome-cliente').value);
             const nomeArquivo = `${prefixoArquivoDocumento()}_${cliente}.pdf`;
 
             prepararVisualExportacao();
 
             try {
-                let blob = null;
-
-                if (typeof html2pdf !== 'undefined') {
-                    const opcoes = {
-                        margin: 10,
-                        filename: nomeArquivo,
-                        image: { type: 'jpeg', quality: 0.98 },
-                        html2canvas: {
-                            scale: 2,
-                            useCORS: true,
-                            allowTaint: false,
-                            backgroundColor: '#ffffff',
-                            logging: false
-                        },
-                        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-                    };
-                    blob = await html2pdf().set(opcoes).from(elemento).outputPdf('blob');
-                } else {
-                    // Fallback: gera PDF a partir do canvas
-                    const canvas = await capturarDocumentoCanvas();
-                    const imgData = canvas.toDataURL('image/jpeg', 0.95);
-                    const { jsPDF } = window.jspdf || {};
-                    if (!jsPDF) throw new Error('Biblioteca PDF indisponível.');
-                    const pdf = new jsPDF('p', 'mm', 'a4');
-                    const pageWidth = pdf.internal.pageSize.getWidth();
-                    const pageHeight = pdf.internal.pageSize.getHeight();
-                    const margin = 10;
-                    const imgWidth = pageWidth - margin * 2;
-                    const imgHeight = canvas.height * imgWidth / canvas.width;
-                    let heightLeft = imgHeight;
-                    let position = margin;
-                    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+                const canvas = await capturarDocumentoCanvas(true);
+                const { jsPDF } = window.jspdf || {};
+                if (!jsPDF) throw new Error('Biblioteca PDF indisponível.');
+                const pdf = new jsPDF('p', 'mm', 'a4');
+                const pageWidth = pdf.internal.pageSize.getWidth();
+                const pageHeight = pdf.internal.pageSize.getHeight();
+                const margin = 8;
+                const imgWidth = pageWidth - margin * 2;
+                const imgData = canvas.toDataURL('image/jpeg', 0.97);
+                const imgHeight = canvas.height * imgWidth / canvas.width;
+                let heightLeft = imgHeight;
+                let position = margin;
+                pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'NONE');
+                heightLeft -= (pageHeight - margin * 2);
+                while (heightLeft > 8) {
+                    position = margin - (imgHeight - heightLeft);
+                    pdf.addPage();
+                    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'NONE');
                     heightLeft -= (pageHeight - margin * 2);
-                    while (heightLeft > 0) {
-                        position = margin - (imgHeight - heightLeft);
-                        pdf.addPage();
-                        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-                        heightLeft -= (pageHeight - margin * 2);
-                    }
-                    blob = pdf.output('blob');
                 }
-
-                await baixarArquivo(blob, nomeArquivo, 'application/pdf', 'pdf');
+                await baixarArquivo(pdf.output('blob'), nomeArquivo, 'application/pdf', 'pdf');
             } catch (erro) {
                 console.error(erro);
                 alert('Erro ao gerar o PDF. Tente novamente.\n\nDetalhe: ' + (erro && erro.message ? erro.message : erro));
@@ -1630,12 +1690,12 @@
             prepararVisualExportacao();
 
             try {
-                const canvas = await capturarDocumentoCanvas();
+                const canvas = await capturarDocumentoCanvas(true);
                 const blob = await new Promise((resolve, reject) => {
                     canvas.toBlob((resultado) => {
                         if (resultado) resolve(resultado);
                         else reject(new Error('Não foi possível criar a imagem.'));
-                    }, 'image/jpeg', 0.92);
+                    }, 'image/jpeg', 0.97);
                 });
                 await baixarArquivo(blob, nomeArquivo, 'image/jpeg', 'jpeg');
             } catch (erro) {

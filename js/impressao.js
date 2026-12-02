@@ -233,13 +233,13 @@
               let heightLeft = imgHeight;
               let position = margin;
 
-              pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+              pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'NONE');
               heightLeft -= (pageHeight - margin);
 
               while (heightLeft > 0) {
                   position = margin - (imgHeight - heightLeft);
                   pdf.addPage();
-                  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+                  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'NONE');
                   heightLeft -= (pageHeight - margin);
               }
 

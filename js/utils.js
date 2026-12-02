@@ -38,22 +38,38 @@ function toggleAll(id,s){document.querySelectorAll('.sel-'+id).forEach(function(
 function aplicarLogo(){if(logoBase64){document.getElementById('logoLeft').src=logoBase64;document.getElementById('logoRight').src=logoBase64;document.getElementById('logoLogin').src=logoBase64;document.getElementById('logoLogin').style.display='inline-block';}}
 function atualizarDashboard(){var t=0,r=0;clientes.forEach(function(c){c.itens.forEach(function(i){t+=(Number(i.valor)||0);r+=(Number(i.pagoValor)||0);});});document.getElementById('dashTotal').innerText=formatarMoeda(t);document.getElementById('dashRecebido').innerText=formatarMoeda(r);document.getElementById('dashDevedor').innerText=formatarMoeda(t-r);}
 
-/** Exportação JPEG/PDF — alta nitidez (A4 / comprovante) */
-var EXPORT_JPEG_QUALITY = 0.98;
-var EXPORT_CANVAS_SCALE = 3;
+/** Exportação JPEG/PDF — largura HD para o texto continuar legível no computador */
+var EXPORT_JPEG_QUALITY = 0.97;
+var EXPORT_LARGURA_HD = 2800;
 
-function opcoesHtml2CanvasAltaQualidade(el) {
+function escalaExportacaoHd(largura, altura) {
+  var escala = 4;
+  if (largura > 0) {
+    escala = Math.round(EXPORT_LARGURA_HD / largura);
+  }
+  if (escala < 3) escala = 3;
+  if (escala > 6) escala = 6;
+  var maxPixels = 24000000;
+  while (escala > 2 && largura > 0 && altura > 0 && (largura * escala) * (altura * escala) > maxPixels) {
+    escala -= 1;
+  }
+  return escala;
+}
+
+function opcoesHtml2CanvasAltaQualidade(el, hd) {
   var rect = el.getBoundingClientRect();
   var w = Math.ceil(Math.max(el.scrollWidth || 0, rect.width || 0, el.offsetWidth || 0));
   var h = Math.ceil(Math.max(el.scrollHeight || 0, rect.height || 0, el.offsetHeight || 0));
+  var escala = hd === false ? 3 : escalaExportacaoHd(w, h);
   return {
-    scale: EXPORT_CANVAS_SCALE,
+    scale: escala,
     useCORS: true,
     backgroundColor: '#ffffff',
     logging: false,
+    letterRendering: true,
     width: w,
     height: h,
-    windowWidth: w,
+    windowWidth: Math.max(w, 900),
     windowHeight: h,
     scrollX: 0,
     scrollY: 0

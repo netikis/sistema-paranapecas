@@ -952,10 +952,24 @@
             max-height: 80px;
         }
 
-        /* REGRAS DE IMPRESSÃO */
+        /* REGRAS DE IMPRESSÃO — texto preto e tamanho de leitura na folha A4 */
         @media print {
-            body { background-color: white; padding: 0; }
-            #documento-orcamento { box-shadow: none; padding: 12px; }
+            @page { size: A4; margin: 8mm; }
+            html, body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+            #documento-orcamento {
+                box-shadow: none !important;
+                width: 100% !important;
+                max-width: none !important;
+                padding: 0 !important;
+            }
+            #documento-orcamento th,
+            #documento-orcamento td { font-size: 12pt !important; color: #000 !important; }
+            #documento-orcamento h1 { font-size: 18pt !important; color: #000 !important; }
+            #documento-orcamento .total-container { font-size: 16pt !important; }
+            #documento-orcamento .dados-empresa-doc,
+            #documento-orcamento .dado-print,
+            #documento-orcamento .nome-entregador-print,
+            #documento-orcamento label { font-size: 12pt !important; color: #000 !important; }
             .nao-imprimir, .col-interno { display: none !important; }
             #nome-entregador, .dados-cliente input { display: none !important; }
             .nome-entregador-print, .dado-print { display: block !important; }
@@ -1143,7 +1157,7 @@
     </div>
 
     <div class="acoes-finais nao-imprimir">
-        <button class="btn-azul" onclick="window.print()">Imprimir</button>
+        <button class="btn-azul" onclick="imprimirDocumento()">Imprimir</button>
         <button class="btn-roxo" onclick="gerarPDF()">Salvar PDF</button>
         <button onclick="gerarJPEG()">Salvar JPEG</button>
         <button class="btn-limpar" id="btn-limpar-doc" onclick="acaoBotaoLimpar()">Limpar orçamento</button>
@@ -2221,8 +2235,22 @@
 
         iniciarFerramentaImagens();
         iniciarAssinaturaDoc();
-        window.addEventListener('beforeprint', prepararVisualExportacao);
-        window.addEventListener('afterprint', restaurarVisualExportacao);
+        window.addEventListener('beforeprint', function () {
+            prepararVisualExportacao();
+            const doc = document.getElementById('documento-orcamento');
+            if (doc) {
+                doc.style.width = '190mm';
+                doc.style.maxWidth = '190mm';
+            }
+        });
+        window.addEventListener('afterprint', function () {
+            const doc = document.getElementById('documento-orcamento');
+            if (doc) {
+                doc.style.removeProperty('width');
+                doc.style.removeProperty('max-width');
+            }
+            restaurarVisualExportacao();
+        });
 
         try {
             if (localStorage.getItem(STORAGE_MODO) === 'servicos') trocarModo('servicos');
@@ -2526,6 +2554,8 @@
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, outW, outH);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
             return canvas;
         }
@@ -2550,8 +2580,8 @@
 
         async function aplicarImagemNoOrcamento() {
             try {
-                const canvas = gerarCanvasRecorte(1400);
-                const blob = await canvasParaBlob(canvas, 0.85);
+                const canvas = gerarCanvasRecorte(3200);
+                const blob = await canvasParaBlob(canvas, 0.95);
                 const src = await blobParaDataUrl(blob);
                 if (recortandoIndex > -1 && imagensOrcamento[recortandoIndex]) {
                     imagensOrcamento[recortandoIndex].src = src;
@@ -2840,18 +2870,32 @@
             return true;
         }
 
-        async function capturarDocumentoCanvas() {
+        function prepararCloneHd(doc) {
+            const el = doc.getElementById('documento-orcamento');
+            if (!el) return;
+            el.style.width = '860px';
+            el.style.maxWidth = '860px';
+            el.style.boxSizing = 'border-box';
+            el.style.webkitFontSmoothing = 'auto';
+            el.style.textRendering = 'geometricPrecision';
+            const estilo = doc.createElement('style');
+            estilo.textContent = '#documento-orcamento th, #documento-orcamento td { font-size: 18px !important; color: #000 !important; } #documento-orcamento h1 { font-size: 28px !important; color: #000 !important; } #documento-orcamento .total-container { font-size: 26px !important; } #documento-orcamento .dados-empresa-doc, #documento-orcamento .dado-print, #documento-orcamento .nome-entregador-print, #documento-orcamento label { font-size: 16px !important; color: #000 !important; }';
+            doc.head.appendChild(estilo);
+        }
+
+        async function capturarDocumentoCanvas(hd) {
             const elemento = document.getElementById('documento-orcamento');
             const logo = document.getElementById('logo-empresa');
             const opcoes = {
-                scale: 3,
+                scale: hd ? 4 : 3,
                 useCORS: true,
                 allowTaint: true,
                 backgroundColor: '#ffffff',
                 logging: false,
                 letterRendering: true,
-                windowWidth: Math.max(elemento.scrollWidth, 900),
-                windowHeight: elemento.scrollHeight
+                windowWidth: 1100,
+                windowHeight: Math.max(elemento.scrollHeight, 1600),
+                onclone: hd ? prepararCloneHd : undefined
             };
 
             try {
@@ -2860,7 +2904,7 @@
                 if (logo) logo.style.visibility = 'hidden';
                 try {
                     return await html2canvas(elemento, Object.assign({}, opcoes, {
-                        scale: 2,
+                        scale: hd ? 3 : 2,
                         useCORS: false
                     }));
                 } finally {
@@ -2875,26 +2919,87 @@
             return null;
         }
 
-        function pdfUmaPagina(canvas) {
+        function pdfPaginasLegiveis(canvas) {
             const JsPDF = obterJsPdf();
             if (!JsPDF) throw new Error('Biblioteca PDF indisponível.');
             const pdf = new JsPDF('p', 'mm', 'a4');
             const pageW = pdf.internal.pageSize.getWidth();
             const pageH = pdf.internal.pageSize.getHeight();
-            const margin = 7;
-            const maxW = pageW - margin * 2;
-            const maxH = pageH - margin * 2;
-            const ratio = canvas.width / canvas.height;
-            let w = maxW;
-            let h = w / ratio;
-            if (h > maxH) {
-                h = maxH;
-                w = h * ratio;
+            const margin = 8;
+            const imgW = pageW - margin * 2;
+            const imgH = (canvas.height * imgW) / canvas.width;
+            const img = canvas.toDataURL('image/jpeg', 0.97);
+            let heightLeft = imgH;
+            let position = margin;
+            pdf.addImage(img, 'JPEG', margin, position, imgW, imgH, undefined, 'NONE');
+            heightLeft -= (pageH - margin * 2);
+            while (heightLeft > 8) {
+                position = margin - (imgH - heightLeft);
+                pdf.addPage();
+                pdf.addImage(img, 'JPEG', margin, position, imgW, imgH, undefined, 'NONE');
+                heightLeft -= (pageH - margin * 2);
             }
-            const x = (pageW - w) / 2;
-            const y = (pageH - h) / 2;
-            pdf.addImage(canvas.toDataURL('image/jpeg', 0.82), 'JPEG', x, y, w, h, undefined, 'MEDIUM');
             return pdf.output('blob');
+        }
+
+        function fatiarCanvasImpressao(canvas) {
+            const alturaPagina = Math.max(1, Math.floor(canvas.width * (281 / 194)));
+            const fatias = [];
+            for (let y = 0; y < canvas.height; y += alturaPagina) {
+                const h = Math.min(alturaPagina, canvas.height - y);
+                const parte = document.createElement('canvas');
+                parte.width = canvas.width;
+                parte.height = h;
+                const ctx = parte.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, parte.width, parte.height);
+                ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+                fatias.push(parte.toDataURL('image/jpeg', 0.97));
+            }
+            return fatias;
+        }
+
+        function imprimirImagemHd(urls) {
+            let frame = document.getElementById('frame-impressao-hd');
+            if (!frame) {
+                frame = document.createElement('iframe');
+                frame.id = 'frame-impressao-hd';
+                frame.setAttribute('aria-hidden', 'true');
+                frame.style.cssText = 'position:fixed;width:0;height:0;border:0;left:0;top:0';
+                document.body.appendChild(frame);
+            }
+            const doc = frame.contentWindow.document;
+            const imagens = urls.map(function (url) { return '<img src="' + url + '">'; }).join('');
+            doc.open();
+            doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Impressão</title><style>@page{size:A4;margin:8mm}html,body{margin:0;padding:0;background:#fff}img{width:100%;height:auto;display:block;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>' + imagens + '</body></html>');
+            doc.close();
+            const disparar = function () {
+                frame.contentWindow.focus();
+                frame.contentWindow.print();
+            };
+            const imgs = doc.images;
+            if (!imgs.length || imgs[imgs.length - 1].complete) disparar();
+            else imgs[imgs.length - 1].onload = disparar;
+        }
+
+        async function imprimirDocumento() {
+            if (typeof html2canvas === 'undefined') {
+                window.print();
+                return;
+            }
+            prepararVisualExportacao();
+            await new Promise(function (r) { setTimeout(r, 150); });
+            let usouHd = false;
+            try {
+                const canvas = await capturarDocumentoCanvas(true);
+                imprimirImagemHd(fatiarCanvasImpressao(canvas));
+                usouHd = true;
+            } catch (erro) {
+                console.error(erro);
+                window.print();
+            } finally {
+                if (usouHd) restaurarVisualExportacao();
+            }
         }
 
         async function gerarPDF() {
@@ -2910,8 +3015,8 @@
             await new Promise(r => setTimeout(r, 150));
 
             try {
-                const canvas = await capturarDocumentoCanvas();
-                const blob = pdfUmaPagina(canvas);
+                const canvas = await capturarDocumentoCanvas(true);
+                const blob = pdfPaginasLegiveis(canvas);
                 await baixarArquivo(blob, nomeArquivo, 'application/pdf', 'pdf');
             } catch (erro) {
                 console.error(erro);
@@ -2934,12 +3039,12 @@
             await new Promise(r => setTimeout(r, 150));
 
             try {
-                const canvas = await capturarDocumentoCanvas();
+                const canvas = await capturarDocumentoCanvas(true);
                 const blob = await new Promise((resolve, reject) => {
                     canvas.toBlob((resultado) => {
                         if (resultado) resolve(resultado);
                         else reject(new Error('Não foi possível criar a imagem.'));
-                    }, 'image/jpeg', 0.82);
+                    }, 'image/jpeg', 0.97);
                 });
                 await baixarArquivo(blob, nomeArquivo, 'image/jpeg', 'jpeg');
             } catch (erro) {
