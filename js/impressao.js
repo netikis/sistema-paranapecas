@@ -165,6 +165,184 @@
     document.getElementById('printContent').innerHTML = conteudo;
     document.getElementById('printOverlay').style.display = 'block';
     window._ultimoPrintNome = (c.nome || 'extrato').replace(/[^\w\s-]/g, '').replace(/\s+/g, '_');
+    window._notaAtual = {
+      titulo: titulo,
+      cliente: (c.nome || '').toUpperCase(),
+      documento: c.cpf_cnpj || '',
+      itens: itens.map(i => ({
+        desc: String(i.desc || '').toUpperCase(),
+        qtd: i.qtd || 1,
+        valor: formatarMoeda(i.valor)
+      })),
+      total: formatarMoeda(total),
+      pago: formatarMoeda(totalPago),
+      saldo: formatarMoeda(saldoDevedor),
+      empresa: {
+        nome: (empDados && empDados.nome) || '',
+        end: (empDados && empDados.end) || '',
+        tel: (empDados && empDados.tel) || '',
+        cnpj: (empDados && empDados.cnpj) || ''
+      }
+    };
+  }
+
+  function _quebrarTexto(ctx, texto, max) {
+      const palavras = String(texto || '').split(/\s+/).filter(Boolean);
+      const linhas = [];
+      let atual = '';
+      palavras.forEach(palavra => {
+          const teste = atual ? atual + ' ' + palavra : palavra;
+          if (ctx.measureText(teste).width > max && atual) {
+              linhas.push(atual);
+              atual = palavra;
+          } else {
+              atual = teste;
+          }
+      });
+      if (atual) linhas.push(atual);
+      return linhas.length ? linhas : [''];
+  }
+
+  function _carregarLogoNota() {
+      return new Promise(resolve => {
+          if (typeof logoBase64 === 'undefined' || !logoBase64) return resolve(null);
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = logoBase64;
+      });
+  }
+
+  function _desenharNotaNitida() {
+      const nota = window._notaAtual;
+      if (!nota) return Promise.reject(new Error('Nenhuma notinha aberta.'));
+      return _carregarLogoNota().then(logo => {
+          const largura = 1080;
+          const margem = 40;
+          const fonte = 32;
+          const passo = 48;
+          const util = largura - margem * 2;
+          const ctxMede = document.createElement('canvas').getContext('2d');
+          ctxMede.font = '700 ' + fonte + 'px Arial';
+          let altura = 560;
+          nota.itens.forEach(item => {
+              altura += _quebrarTexto(ctxMede, item.desc, util - 280).length * passo;
+          });
+          altura += 260;
+          const canvas = document.createElement('canvas');
+          canvas.width = largura;
+          canvas.height = altura;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, largura, altura);
+          ctx.textBaseline = 'top';
+          let y = 28;
+          if (logo) {
+              const lh = 88;
+              const lw = Math.min(120, lh * (logo.width / logo.height));
+              ctx.imageSmoothingEnabled = true;
+              ctx.drawImage(logo, margem, y, lw, lh);
+          }
+          ctx.fillStyle = '#0d47a1';
+          ctx.font = '700 30px Arial';
+          const nomeX = margem + (logo ? 140 : 0);
+          y += _quebrarTexto(ctx, nota.empresa.nome, largura - nomeX - margem).reduce((acc, linha, i) => {
+              ctx.fillText(linha, nomeX, y + i * 36);
+              return acc;
+          }, 0) || 36;
+          const linhasNome = _quebrarTexto(ctx, nota.empresa.nome, largura - nomeX - margem);
+          y = 28 + Math.max(logo ? 96 : 0, linhasNome.length * 36);
+          ctx.fillStyle = '#111111';
+          ctx.font = '700 22px Arial';
+          [nota.empresa.end, nota.empresa.tel, nota.empresa.cnpj ? 'CNPJ: ' + nota.empresa.cnpj : ''].forEach(texto => {
+              if (!texto) return;
+              _quebrarTexto(ctx, texto, util).forEach(linha => {
+                  ctx.fillText(linha, margem, y);
+                  y += 30;
+              });
+          });
+          y += 8;
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(margem, y);
+          ctx.lineTo(largura - margem, y);
+          ctx.stroke();
+          y += 18;
+          ctx.fillStyle = '#000000';
+          ctx.font = '700 34px Arial';
+          ctx.textAlign = 'center';
+          ctx.fillText(nota.titulo, largura / 2, y);
+          ctx.textAlign = 'left';
+          y += 52;
+          ctx.font = '700 28px Arial';
+          ctx.fillText('CLIENTE: ' + nota.cliente, margem, y);
+          y += 42;
+          if (nota.documento) {
+              ctx.fillText('CPF/CNPJ: ' + nota.documento, margem, y);
+              y += 42;
+          }
+          ctx.fillStyle = '#d9d9d9';
+          ctx.fillRect(margem, y, util, 46);
+          ctx.fillStyle = '#000000';
+          ctx.font = '700 26px Arial';
+          ctx.fillText('ITEM', margem + 12, y + 10);
+          ctx.textAlign = 'center';
+          ctx.fillText('QTD', largura - margem - 170, y + 10);
+          ctx.textAlign = 'right';
+          ctx.fillText('VALOR', largura - margem - 12, y + 10);
+          ctx.textAlign = 'left';
+          y += 54;
+          ctx.font = '700 ' + fonte + 'px Arial';
+          nota.itens.forEach(item => {
+              const linhas = _quebrarTexto(ctx, item.desc, util - 280);
+              const topo = y;
+              linhas.forEach(linha => {
+                  ctx.fillText(linha, margem + 8, y);
+                  y += passo;
+              });
+              ctx.textAlign = 'center';
+              ctx.fillText(String(item.qtd), largura - margem - 170, topo);
+              ctx.textAlign = 'right';
+              ctx.fillText(item.valor, largura - margem - 8, topo);
+              ctx.textAlign = 'left';
+              ctx.strokeStyle = '#222222';
+              ctx.lineWidth = 2;
+              ctx.setLineDash([8, 6]);
+              ctx.beginPath();
+              ctx.moveTo(margem, y - 8);
+              ctx.lineTo(largura - margem, y - 8);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              y += 6;
+          });
+          y += 16;
+          const totais = [
+              ['TOTAL:', nota.total, '#0000aa'],
+              ['PAGO:', nota.pago, '#008000'],
+              ['SALDO DEVEDOR:', nota.saldo, '#cc0000']
+          ];
+          ctx.font = '700 34px Arial';
+          totais.forEach(par => {
+              ctx.fillStyle = par[2];
+              ctx.textAlign = 'right';
+              ctx.fillText(par[0] + '  ' + par[1], largura - margem, y);
+              y += 48;
+          });
+          y += 24;
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(largura / 2 - 180, y);
+          ctx.lineTo(largura / 2 + 180, y);
+          ctx.stroke();
+          ctx.fillStyle = '#000000';
+          ctx.textAlign = 'center';
+          ctx.font = '700 24px Arial';
+          ctx.fillText('Assinatura', largura / 2, y + 10);
+          ctx.textAlign = 'left';
+          return canvas;
+      });
   }
 
   window.onafterprint = function() {
@@ -482,7 +660,8 @@
           return Swal.fire('Aviso', 'Nenhum extrato aberto para recortar.', 'warning');
       }
       _avisoPrintNota('Preparando a notinha para você recortar...');
-      _capturarNotaHd(true).then(canvas => {
+      const origem = window._notaAtual ? _desenharNotaNitida() : _capturarNotaHd(true);
+      origem.then(canvas => {
           _abrirRecorteNota(canvas);
       }).catch(err => {
           _avisoPrintNota('Não foi possível preparar a notinha');
@@ -498,7 +677,8 @@
       if (_printNotaAndamento) return;
       _printNotaAndamento = true;
       _avisoPrintNota('Preparando a notinha para você recortar...');
-      _capturarNotaHd(true).then(canvas => {
+      const origem = window._notaAtual ? _desenharNotaNitida() : _capturarNotaHd(true);
+      origem.then(canvas => {
           _abrirRecorteNota(canvas);
       }).catch(() => {
           _avisoPrintNota('Não foi possível preparar a notinha');
