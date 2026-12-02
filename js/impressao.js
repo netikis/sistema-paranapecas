@@ -197,7 +197,7 @@
           backgroundColor: '#ffffff',
           logging: false,
           letterRendering: false,
-          windowWidth: 1100,
+          windowWidth: 1280,
           onclone: function (doc) {
               const clone = doc.querySelector('.print-documento');
               const caixa = doc.querySelector('.print-area-container');
@@ -206,7 +206,7 @@
                   caixa.style.width = 'auto';
               }
               if (clone) {
-                  clone.style.width = cupom ? '420px' : '760px';
+                  clone.style.width = cupom ? '420px' : '1100px';
                   clone.style.maxWidth = clone.style.width;
                   clone.style.margin = '0';
                   clone.style.color = '#000';
@@ -323,21 +323,160 @@
       _avisoPrintNota._t = setTimeout(() => { el.style.display = 'none'; }, 2200);
   }
 
+  let _notaCanvas = null;
+  let _notaBox = { x: 0, y: 0, w: 0, h: 0 };
+  let _notaDrag = null;
+
+  function _montarRecorteNota() {
+      if (document.getElementById('recorte-nota')) return;
+      const el = document.createElement('div');
+      el.id = 'recorte-nota';
+      el.innerHTML = '<div class="recorte-nota-painel"><p>Arraste a moldura até o tamanho que quer enviar. Depois copie e cole com Ctrl+V.</p><div class="recorte-nota-viewport"><div class="recorte-nota-stage" id="recorte-nota-stage"><img id="recorte-nota-img" alt="Notinha"><div class="recorte-nota-box" id="recorte-nota-box"><span data-handle="nw"></span><span data-handle="n"></span><span data-handle="ne"></span><span data-handle="e"></span><span data-handle="se"></span><span data-handle="s"></span><span data-handle="sw"></span><span data-handle="w"></span></div></div></div><div class="recorte-nota-acoes"><button type="button" id="recorte-nota-copiar">Copiar este tamanho</button><button type="button" id="recorte-nota-inteira">Copiar inteira</button><button type="button" id="recorte-nota-cancelar">Cancelar</button></div></div>';
+      document.body.appendChild(el);
+      const stage = document.getElementById('recorte-nota-stage');
+      stage.addEventListener('pointerdown', _iniciarArrasteNota);
+      window.addEventListener('pointermove', _moverArrasteNota);
+      window.addEventListener('pointerup', () => { _notaDrag = null; });
+      document.getElementById('recorte-nota-copiar').addEventListener('click', () => _copiarRecorteNota(false));
+      document.getElementById('recorte-nota-inteira').addEventListener('click', () => _copiarRecorteNota(true));
+      document.getElementById('recorte-nota-cancelar').addEventListener('click', _fecharRecorteNota);
+  }
+
+  function _aplicarBoxNota() {
+      const box = document.getElementById('recorte-nota-box');
+      box.style.left = _notaBox.x + 'px';
+      box.style.top = _notaBox.y + 'px';
+      box.style.width = _notaBox.w + 'px';
+      box.style.height = _notaBox.h + 'px';
+  }
+
+  function _limitarBoxNota(box) {
+      const img = document.getElementById('recorte-nota-img');
+      const maxW = img.clientWidth || 1;
+      const maxH = img.clientHeight || 1;
+      const min = 36;
+      const limitado = { x: box.x, y: box.y, w: Math.max(min, box.w), h: Math.max(min, box.h) };
+      if (limitado.x < 0) limitado.x = 0;
+      if (limitado.y < 0) limitado.y = 0;
+      if (limitado.x + limitado.w > maxW) limitado.w = maxW - limitado.x;
+      if (limitado.y + limitado.h > maxH) limitado.h = maxH - limitado.y;
+      limitado.w = Math.max(min, limitado.w);
+      limitado.h = Math.max(min, limitado.h);
+      return limitado;
+  }
+
+  function _iniciarArrasteNota(evento) {
+      const handleEl = evento.target.closest('[data-handle]');
+      const naCaixa = evento.target.closest('#recorte-nota-box');
+      if (!handleEl && !naCaixa) return;
+      evento.preventDefault();
+      _notaDrag = {
+          handle: handleEl ? handleEl.getAttribute('data-handle') : 'move',
+          startX: evento.clientX,
+          startY: evento.clientY,
+          startBox: { x: _notaBox.x, y: _notaBox.y, w: _notaBox.w, h: _notaBox.h }
+      };
+  }
+
+  function _moverArrasteNota(evento) {
+      if (!_notaDrag) return;
+      const dx = evento.clientX - _notaDrag.startX;
+      const dy = evento.clientY - _notaDrag.startY;
+      const s = _notaDrag.startBox;
+      const h = _notaDrag.handle;
+      const novo = { x: s.x, y: s.y, w: s.w, h: s.h };
+      if (h === 'move') {
+          novo.x = s.x + dx;
+          novo.y = s.y + dy;
+      } else {
+          if (h.indexOf('e') !== -1) novo.w = s.w + dx;
+          if (h.indexOf('s') !== -1) novo.h = s.h + dy;
+          if (h.indexOf('w') !== -1) { novo.x = s.x + dx; novo.w = s.w - dx; }
+          if (h.indexOf('n') !== -1) { novo.y = s.y + dy; novo.h = s.h - dy; }
+      }
+      _notaBox = _limitarBoxNota(novo);
+      _aplicarBoxNota();
+  }
+
+  function _fecharRecorteNota() {
+      const modal = document.getElementById('recorte-nota');
+      if (modal) modal.style.display = 'none';
+      _notaDrag = null;
+  }
+
+  function _canvasDoRecorte(inteira) {
+      const img = document.getElementById('recorte-nota-img');
+      const escalaX = _notaCanvas.width / img.clientWidth;
+      const escalaY = _notaCanvas.height / img.clientHeight;
+      const sx = inteira ? 0 : Math.round(_notaBox.x * escalaX);
+      const sy = inteira ? 0 : Math.round(_notaBox.y * escalaY);
+      const sw = inteira ? _notaCanvas.width : Math.max(1, Math.round(_notaBox.w * escalaX));
+      const sh = inteira ? _notaCanvas.height : Math.max(1, Math.round(_notaBox.h * escalaY));
+      const saida = document.createElement('canvas');
+      saida.width = sw;
+      saida.height = sh;
+      saida.getContext('2d').drawImage(_notaCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      return saida;
+  }
+
+  function _copiarRecorteNota(inteira) {
+      if (!_notaCanvas || !navigator.clipboard || !window.ClipboardItem) {
+          _avisoPrintNota('Não foi possível copiar esta imagem');
+          return;
+      }
+      const canvas = _canvasDoRecorte(inteira);
+      canvas.toBlob(blob => {
+          if (!blob) return _avisoPrintNota('Não foi possível copiar esta imagem');
+          navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => {
+              _fecharRecorteNota();
+              _avisoPrintNota('Copiado no tamanho escolhido. Cole com Ctrl+V');
+          }).catch(() => {
+              _avisoPrintNota('O navegador bloqueou a cópia. Clique em Copiar de novo');
+          });
+      }, 'image/png');
+  }
+
+  function _abrirRecorteNota(canvas) {
+      _montarRecorteNota();
+      _notaCanvas = canvas;
+      const img = document.getElementById('recorte-nota-img');
+      const url = canvas.toDataURL('image/jpeg', 0.92);
+      document.getElementById('recorte-nota').style.display = 'flex';
+      img.onload = () => {
+          requestAnimationFrame(() => {
+              _notaBox = { x: 0, y: 0, w: img.clientWidth, h: img.clientHeight };
+              _aplicarBoxNota();
+          });
+      };
+      img.src = url;
+  }
+
+  function abrirRecorteDaNota() {
+      const area = _obterAreaImpressao();
+      if (!area || !area.innerHTML.trim()) {
+          return Swal.fire('Aviso', 'Nenhum extrato aberto para recortar.', 'warning');
+      }
+      _avisoPrintNota('Preparando a notinha para você recortar...');
+      _capturarNotaHd(true).then(canvas => {
+          _abrirRecorteNota(canvas);
+      }).catch(err => {
+          _avisoPrintNota('Não foi possível preparar a notinha');
+          console.error(err);
+      });
+  }
+
   let _printNotaAndamento = false;
   document.addEventListener('keydown', function (evento) {
       if (evento.key !== 'PrintScreen') return;
       const overlay = document.getElementById('printOverlay');
       if (!overlay || overlay.style.display !== 'block') return;
-      if (_printNotaAndamento || !navigator.clipboard || !window.ClipboardItem) return;
+      if (_printNotaAndamento) return;
       _printNotaAndamento = true;
-      _avisoPrintNota('Copiando a notinha... depois cole com Ctrl+V');
-      const promessa = _capturarNotaHd(true).then(canvas => new Promise((resolve, reject) => {
-          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('sem imagem')), 'image/png');
-      }));
-      navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).then(() => {
-          _avisoPrintNota('Notinha copiada. Cole com Ctrl+V');
+      _avisoPrintNota('Preparando a notinha para você recortar...');
+      _capturarNotaHd(true).then(canvas => {
+          _abrirRecorteNota(canvas);
       }).catch(() => {
-          _avisoPrintNota('Não copiou. Clique na notinha e aperte Print Screen de novo');
+          _avisoPrintNota('Não foi possível preparar a notinha');
       }).finally(() => {
           _printNotaAndamento = false;
       });

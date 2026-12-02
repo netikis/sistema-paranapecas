@@ -31,6 +31,28 @@
     #printContent .totals-table td, #printContent .title-lg { font-size: 14pt !important; color: #000 !important; }
   }
 
+  #recorte-nota { display: none; position: fixed; inset: 0; z-index: 100010; background: rgba(0,0,0,0.72); align-items: center; justify-content: center; padding: 16px; }
+  .recorte-nota-painel { background: #fff; color: #111; width: min(980px, 96vw); max-height: 94vh; overflow: auto; border-radius: 10px; padding: 14px; }
+  .recorte-nota-painel p { margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+  .recorte-nota-viewport { background: #222; border-radius: 6px; display: flex; justify-content: center; overflow: auto; max-height: 70vh; }
+  .recorte-nota-stage { position: relative; line-height: 0; }
+  #recorte-nota-img { display: block; max-width: min(940px, 92vw); max-height: 68vh; width: auto; height: auto; }
+  .recorte-nota-box { position: absolute; border: 2px solid #22c55e; box-shadow: 0 0 0 9999px rgba(0,0,0,0.45); cursor: move; box-sizing: border-box; }
+  .recorte-nota-box span { position: absolute; width: 14px; height: 14px; background: #22c55e; border: 2px solid #fff; }
+  .recorte-nota-box span[data-handle="nw"] { top: -7px; left: -7px; cursor: nwse-resize; }
+  .recorte-nota-box span[data-handle="n"] { top: -7px; left: 50%; margin-left: -7px; cursor: ns-resize; }
+  .recorte-nota-box span[data-handle="ne"] { top: -7px; right: -7px; cursor: nesw-resize; }
+  .recorte-nota-box span[data-handle="e"] { top: 50%; right: -7px; margin-top: -7px; cursor: ew-resize; }
+  .recorte-nota-box span[data-handle="se"] { bottom: -7px; right: -7px; cursor: nwse-resize; }
+  .recorte-nota-box span[data-handle="s"] { bottom: -7px; left: 50%; margin-left: -7px; cursor: ns-resize; }
+  .recorte-nota-box span[data-handle="sw"] { bottom: -7px; left: -7px; cursor: nesw-resize; }
+  .recorte-nota-box span[data-handle="w"] { top: 50%; left: -7px; margin-top: -7px; cursor: ew-resize; }
+  .recorte-nota-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .recorte-nota-acoes button { border: 0; border-radius: 6px; padding: 10px 14px; font-weight: 800; cursor: pointer; }
+  #recorte-nota-copiar { background: #1565c0; color: #fff; }
+  #recorte-nota-inteira { background: #2e7d32; color: #fff; }
+  #recorte-nota-cancelar { background: #c62828; color: #fff; }
+
   .btn-perfil { width: 100%; padding: 15px; margin: 10px 0; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: transform 0.2s; }
   .btn-perfil:active { transform: scale(0.98); }
   .btn-admin { background: linear-gradient(135deg, #1565c0, #0d47a1); color: #fff; }
