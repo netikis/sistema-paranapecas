@@ -192,7 +192,7 @@
       const nota = area.classList && area.classList.contains('print-documento') ? area : area.querySelector('.print-documento');
       const cupom = nota && nota.getAttribute('data-tipo') === 'cupom';
       return {
-          scale: 4,
+          scale: 3,
           useCORS: true,
           backgroundColor: '#ffffff',
           logging: false,
@@ -218,11 +218,14 @@
       };
   }
 
-  function _capturarNotaHd() {
+  function _capturarNotaHd(rapida) {
       const area = _obterAreaImpressao();
       if (!area || !area.innerHTML.trim()) return Promise.reject(new Error('Nenhum extrato aberto.'));
       if (typeof html2canvas === 'undefined') return Promise.reject(new Error('Biblioteca de imagem indisponível.'));
-      return html2canvas(area, _opcoesCapturaNota(area)).then(canvas => _reforcarNitidez(recortarFundoBrancoCanvas(canvas, 20)));
+      return html2canvas(area, _opcoesCapturaNota(area)).then(canvas => {
+          canvas = recortarFundoBrancoCanvas(canvas, 20);
+          return rapida ? canvas : _reforcarNitidez(canvas);
+      });
   }
 
   function _reforcarNitidez(canvas) {
@@ -306,33 +309,35 @@
       });
   }
 
+  function _avisoPrintNota(texto) {
+      let el = document.getElementById('aviso-print-nota');
+      if (!el) {
+          el = document.createElement('div');
+          el.id = 'aviso-print-nota';
+          el.style.cssText = 'position:fixed;top:62px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:8px 14px;border-radius:8px;z-index:100002;font:700 14px Arial,sans-serif';
+          document.body.appendChild(el);
+      }
+      el.textContent = texto;
+      el.style.display = 'block';
+      clearTimeout(_avisoPrintNota._t);
+      _avisoPrintNota._t = setTimeout(() => { el.style.display = 'none'; }, 2200);
+  }
+
   let _printNotaAndamento = false;
-  document.addEventListener('keyup', function (evento) {
+  document.addEventListener('keydown', function (evento) {
       if (evento.key !== 'PrintScreen') return;
       const overlay = document.getElementById('printOverlay');
       if (!overlay || overlay.style.display !== 'block') return;
-      if (_printNotaAndamento) return;
+      if (_printNotaAndamento || !navigator.clipboard || !window.ClipboardItem) return;
       _printNotaAndamento = true;
-      Swal.fire({ title: 'Gerando print da notinha...', text: 'A conta sai nítida, sem desfocar.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-      const promessa = _capturarNotaHd().then(canvas => new Promise((resolve, reject) => {
+      _avisoPrintNota('Copiando a notinha... depois cole com Ctrl+V');
+      const promessa = _capturarNotaHd(true).then(canvas => new Promise((resolve, reject) => {
           canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('sem imagem')), 'image/png');
       }));
-      if (navigator.clipboard && window.ClipboardItem) {
-          navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).catch(() => {});
-      }
-      promessa.then(blob => {
-          const copiar = () => {
-              if (!navigator.clipboard || !window.ClipboardItem) return Promise.reject();
-              return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          };
-          copiar().then(() => {
-              setTimeout(() => { copiar().catch(() => {}); }, 500);
-              Swal.fire({ icon: 'success', title: 'Pode colar', text: 'Ctrl+V na conversa. A notinha não é baixada.', timer: 1800, showConfirmButton: false });
-          }).catch(() => {
-              Swal.fire('Aviso', 'Não consegui copiar a notinha. Clique na tela do extrato e aperte Print Screen de novo.', 'warning');
-          });
-      }).catch(err => {
-          Swal.fire('Erro', 'Não foi possível gerar o print: ' + err.message, 'error');
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).then(() => {
+          _avisoPrintNota('Notinha copiada. Cole com Ctrl+V');
+      }).catch(() => {
+          _avisoPrintNota('Não copiou. Clique na notinha e aperte Print Screen de novo');
       }).finally(() => {
           _printNotaAndamento = false;
       });
