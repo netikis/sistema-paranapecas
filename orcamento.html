@@ -2541,32 +2541,27 @@
             sw = Math.max(1, Math.min(sw, img.naturalWidth - sx));
             sh = Math.max(1, Math.min(sh, img.naturalHeight - sy));
 
-            let outW = sw;
-            let outH = sh;
-            if (maxLado && Math.max(sw, sh) > maxLado) {
-                const r = maxLado / Math.max(sw, sh);
-                outW = Math.max(1, Math.round(sw * r));
-                outH = Math.max(1, Math.round(sh * r));
-            }
-
+            const base = document.createElement('canvas');
+            base.width = img.naturalWidth;
+            base.height = img.naturalHeight;
+            const baseCtx = base.getContext('2d', { willReadFrequently: true });
+            baseCtx.imageSmoothingEnabled = false;
+            baseCtx.drawImage(img, 0, 0);
+            const dados = baseCtx.getImageData(sx, sy, sw, sh);
             const canvas = document.createElement('canvas');
-            canvas.width = outW;
-            canvas.height = outH;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, outW, outH);
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+            canvas.width = sw;
+            canvas.height = sh;
+            canvas.getContext('2d').putImageData(dados, 0, 0);
             return canvas;
         }
 
-        function canvasParaBlob(canvas, qualidade) {
+        function canvasParaBlob(canvas, qualidade, tipo) {
+            const mime = tipo || 'image/jpeg';
             return new Promise((resolve, reject) => {
                 canvas.toBlob((blob) => {
                     if (blob) resolve(blob);
                     else reject(new Error('Não foi possível gerar a imagem recortada.'));
-                }, 'image/jpeg', qualidade);
+                }, mime, mime === 'image/png' ? undefined : qualidade);
             });
         }
 
@@ -2581,8 +2576,8 @@
 
         async function aplicarImagemNoOrcamento() {
             try {
-                const canvas = gerarCanvasRecorte(3200);
-                const blob = await canvasParaBlob(canvas, 0.95);
+                const canvas = gerarCanvasRecorte(0);
+                const blob = await canvasParaBlob(canvas, 1, 'image/png');
                 const src = await blobParaDataUrl(blob);
                 if (recortandoIndex > -1 && imagensOrcamento[recortandoIndex]) {
                     imagensOrcamento[recortandoIndex].src = src;
@@ -2601,10 +2596,10 @@
         async function baixarImagemRecortada() {
             try {
                 const canvas = gerarCanvasRecorte(0);
-                const blob = await canvasParaBlob(canvas, 0.92);
+                const blob = await canvasParaBlob(canvas, 1, 'image/png');
                 const cliente = nomeArquivoSeguro(document.getElementById('nome-cliente').value);
-                const nomeArquivo = `Recorte_${cliente}.jpeg`;
-                await baixarArquivo(blob, nomeArquivo, 'image/jpeg', 'jpeg');
+                const nomeArquivo = `Recorte_${cliente}.png`;
+                await baixarArquivo(blob, nomeArquivo, 'image/png', 'png');
             } catch (erro) {
                 alert('Não foi possível salvar o arquivo da imagem.\n\nDetalhe: ' + (erro && erro.message ? erro.message : erro));
             }

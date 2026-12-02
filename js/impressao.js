@@ -324,6 +324,7 @@
   }
 
   let _notaCanvas = null;
+  let _notaUrlPreview = '';
   let _notaBox = { x: 0, y: 0, w: 0, h: 0 };
   let _notaDrag = null;
 
@@ -406,16 +407,37 @@
 
   function _canvasDoRecorte(inteira) {
       const img = document.getElementById('recorte-nota-img');
-      const escalaX = _notaCanvas.width / img.clientWidth;
-      const escalaY = _notaCanvas.height / img.clientHeight;
-      const sx = inteira ? 0 : Math.round(_notaBox.x * escalaX);
-      const sy = inteira ? 0 : Math.round(_notaBox.y * escalaY);
-      const sw = inteira ? _notaCanvas.width : Math.max(1, Math.round(_notaBox.w * escalaX));
-      const sh = inteira ? _notaCanvas.height : Math.max(1, Math.round(_notaBox.h * escalaY));
+      const stage = document.getElementById('recorte-nota-stage');
+      const imgRect = img.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const escalaX = _notaCanvas.width / imgRect.width;
+      const escalaY = _notaCanvas.height / imgRect.height;
+      let sx = 0;
+      let sy = 0;
+      let sw = _notaCanvas.width;
+      let sh = _notaCanvas.height;
+      if (!inteira) {
+          sx = Math.round((_notaBox.x - (imgRect.left - stageRect.left)) * escalaX);
+          sy = Math.round((_notaBox.y - (imgRect.top - stageRect.top)) * escalaY);
+          sw = Math.round(_notaBox.w * escalaX);
+          sh = Math.round(_notaBox.h * escalaY);
+      }
+      sx = Math.max(0, Math.min(sx, _notaCanvas.width - 1));
+      sy = Math.max(0, Math.min(sy, _notaCanvas.height - 1));
+      sw = Math.max(1, Math.min(sw, _notaCanvas.width - sx));
+      sh = Math.max(1, Math.min(sh, _notaCanvas.height - sy));
       const saida = document.createElement('canvas');
       saida.width = sw;
       saida.height = sh;
-      saida.getContext('2d').drawImage(_notaCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      try {
+          const origem = _notaCanvas.getContext('2d', { willReadFrequently: true });
+          const dados = origem.getImageData(sx, sy, sw, sh);
+          saida.getContext('2d').putImageData(dados, 0, 0);
+      } catch (erro) {
+          const ctx = saida.getContext('2d');
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(_notaCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      }
       return saida;
   }
 
@@ -440,15 +462,18 @@
       _montarRecorteNota();
       _notaCanvas = canvas;
       const img = document.getElementById('recorte-nota-img');
-      const url = canvas.toDataURL('image/jpeg', 0.92);
       document.getElementById('recorte-nota').style.display = 'flex';
-      img.onload = () => {
-          requestAnimationFrame(() => {
-              _notaBox = { x: 0, y: 0, w: img.clientWidth, h: img.clientHeight };
-              _aplicarBoxNota();
-          });
-      };
-      img.src = url;
+      canvas.toBlob(blob => {
+          if (_notaUrlPreview) URL.revokeObjectURL(_notaUrlPreview);
+          _notaUrlPreview = URL.createObjectURL(blob);
+          img.onload = () => {
+              requestAnimationFrame(() => {
+                  _notaBox = { x: 0, y: 0, w: img.clientWidth, h: img.clientHeight };
+                  _aplicarBoxNota();
+              });
+          };
+          img.src = _notaUrlPreview;
+      }, 'image/png');
   }
 
   function abrirRecorteDaNota() {
