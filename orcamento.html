@@ -1087,7 +1087,7 @@
 
         <div class="form-imagens nao-imprimir">
             <strong>Imagens do orçamento</strong>
-            <p>Com esta tela aberta, a tecla <b>Print Screen</b> gera o documento em HD, sem distorcer. A imagem é copiada e também baixada. Para uma foto da tela, use <b>Win + Shift + S</b> e cole com <b>Ctrl + V</b>.</p>
+            <p>Com esta tela aberta, a tecla <b>Print Screen</b> copia o documento nítido. Cole com <b>Ctrl + V</b>. Nada é baixado.</p>
             <div class="acoes-imagens">
                 <button type="button" class="btn-azul" onclick="colarPrint()">Colar print (Ctrl+V)</button>
                 <button type="button" onclick="document.getElementById('arquivo-imagem').click()">Escolher arquivo</button>
@@ -2985,17 +2985,6 @@
 
         let printTecladoEmAndamento = false;
 
-        function baixarPrintDireto(blob, nomeArquivo) {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = nomeArquivo;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
-        }
-
         async function gerarBlobPrintTeclado() {
             prepararVisualExportacao();
             await new Promise((r) => setTimeout(r, 120));
@@ -3030,11 +3019,9 @@
                     navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).catch(() => {});
                 }
                 promessa.then(async (blob) => {
-                    const cliente = nomeArquivoSeguro(document.getElementById('nome-cliente').value);
-                    baixarPrintDireto(blob, `Print_${cliente}.png`);
                     try { await copiarBlobPrint(blob); } catch (e) {}
                     setTimeout(() => { copiarBlobPrint(blob).catch(() => {}); }, 600);
-                    mostrarStatusImagens('Print HD pronto. Imagem salva e copiada, na proporção certa.');
+                    mostrarStatusImagens('Print copiado. Cole com Ctrl+V. Nada foi baixado.');
                 }).catch((erro) => {
                     console.error(erro);
                     mostrarStatusImagens('Não foi possível gerar o print em HD.');

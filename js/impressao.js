@@ -192,7 +192,7 @@
       const nota = area.classList && area.classList.contains('print-documento') ? area : area.querySelector('.print-documento');
       const cupom = nota && nota.getAttribute('data-tipo') === 'cupom';
       return {
-          scale: 3,
+          scale: 4,
           useCORS: true,
           backgroundColor: '#ffffff',
           logging: false,
@@ -206,13 +206,13 @@
                   caixa.style.width = 'auto';
               }
               if (clone) {
-                  clone.style.width = cupom ? '420px' : '860px';
+                  clone.style.width = cupom ? '420px' : '760px';
                   clone.style.maxWidth = clone.style.width;
                   clone.style.margin = '0';
                   clone.style.color = '#000';
               }
               const estilo = doc.createElement('style');
-              estilo.textContent = '.print-documento *{font-size:18px !important}.main-table th,.main-table td{font-size:18px !important;color:#000 !important}.totals-table td{font-size:24px !important}.title-lg{font-size:26px !important;color:#000 !important}.label{font-size:18px !important}';
+              estilo.textContent = '.print-documento,.print-documento *{font-family:Arial,sans-serif !important;font-weight:700 !important;-webkit-font-smoothing:auto !important}.print-documento *{font-size:22px !important}.main-table th,.main-table td{font-size:22px !important;color:#000 !important}.totals-table td{font-size:28px !important}.title-lg{font-size:30px !important;color:#000 !important}.label{font-size:22px !important}';
               doc.head.appendChild(estilo);
           }
       };
@@ -222,7 +222,33 @@
       const area = _obterAreaImpressao();
       if (!area || !area.innerHTML.trim()) return Promise.reject(new Error('Nenhum extrato aberto.'));
       if (typeof html2canvas === 'undefined') return Promise.reject(new Error('Biblioteca de imagem indisponível.'));
-      return html2canvas(area, _opcoesCapturaNota(area)).then(canvas => recortarFundoBrancoCanvas(canvas, 28));
+      return html2canvas(area, _opcoesCapturaNota(area)).then(canvas => _reforcarNitidez(recortarFundoBrancoCanvas(canvas, 20)));
+  }
+
+  function _reforcarNitidez(canvas) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      if (!w || !h || w * h > 28000000) return canvas;
+      const img = ctx.getImageData(0, 0, w, h);
+      const s = img.data;
+      const out = ctx.createImageData(w, h);
+      const d = out.data;
+      d.set(s);
+      for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+              const i = (y * w + x) * 4;
+              for (let c = 0; c < 3; c++) {
+                  const media = (s[i - 4 + c] + s[i + 4 + c] + s[i - w * 4 + c] + s[i + w * 4 + c]) / 4;
+                  let v = s[i + c] + (s[i + c] - media) * 0.55;
+                  if (v < 0) v = 0;
+                  else if (v > 255) v = 255;
+                  d[i + c] = v;
+              }
+          }
+      }
+      ctx.putImageData(out, 0, 0);
+      return canvas;
   }
 
   function _fatiarNota(canvas) {
@@ -295,21 +321,16 @@
           navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).catch(() => {});
       }
       promessa.then(blob => {
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = _nomeArquivoImpressao('png');
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2000);
           const copiar = () => {
-              if (!navigator.clipboard || !window.ClipboardItem) return;
-              navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).catch(() => {});
+              if (!navigator.clipboard || !window.ClipboardItem) return Promise.reject();
+              return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           };
-          copiar();
-          setTimeout(copiar, 600);
-          Swal.fire('Pronto!', 'Print da notinha salvo em HD. Abra o arquivo baixado ou cole com Ctrl+V.', 'success');
+          copiar().then(() => {
+              setTimeout(() => { copiar().catch(() => {}); }, 500);
+              Swal.fire({ icon: 'success', title: 'Pode colar', text: 'Ctrl+V na conversa. A notinha não é baixada.', timer: 1800, showConfirmButton: false });
+          }).catch(() => {
+              Swal.fire('Aviso', 'Não consegui copiar a notinha. Clique na tela do extrato e aperte Print Screen de novo.', 'warning');
+          });
       }).catch(err => {
           Swal.fire('Erro', 'Não foi possível gerar o print: ' + err.message, 'error');
       }).finally(() => {
