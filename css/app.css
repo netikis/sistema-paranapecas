@@ -26,6 +26,9 @@
     
     .print-controls { display: none !important; }
     .no-print { display: none !important; }
+    #printContent .print-documento { width: 180mm !important; max-width: 100% !important; color: #000 !important; }
+    #printContent .main-table th, #printContent .main-table td { font-size: 12pt !important; color: #000 !important; }
+    #printContent .totals-table td, #printContent .title-lg { font-size: 14pt !important; color: #000 !important; }
   }
 
   .btn-perfil { width: 100%; padding: 15px; margin: 10px 0; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: transform 0.2s; }

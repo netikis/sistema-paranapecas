@@ -126,18 +126,18 @@
     .print-area-container { background: #fff !important; color: #000 !important; width: auto; height: auto; display: inline-block; max-width: 100%; }
     .print-documento { box-sizing: border-box; background: #fff; }
     .main-table { width: 100%; border-collapse: collapse; margin-top: 10px; } 
-    .main-table th { background-color: #ccc !important; color: #000 !important; font-weight: 900; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 4px; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } 
-    .main-table td { border-bottom: 1px dashed #000; padding: 6px 4px; font-weight: bold; font-size: 11px; color: #000 !important; } 
+    .main-table th { background-color: #ccc !important; color: #000 !important; font-weight: 900; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 6px; font-size: ${tipo === 'cupom' ? '12px' : '16px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; } 
+    .main-table td { border-bottom: 1px dashed #000; padding: 8px 6px; font-weight: bold; font-size: ${tipo === 'cupom' ? '12px' : '16px'}; color: #000 !important; } 
     ${cssTableItems}
     .text-left { text-align: left; } 
     .bold { font-weight: 800; } 
-    .title-lg { font-size: 16px; font-weight: 800; text-transform: uppercase; } 
+    .title-lg { font-size: ${tipo === 'cupom' ? '16px' : '22px'}; font-weight: 800; text-transform: uppercase; color: #000; } 
     .totals-table { width: auto; margin-left: auto; margin-top: 15px; border-collapse: collapse; }
-    .totals-table td { padding: 2px 10px; text-align: right; border: none; font-weight: 900; font-size: 14px; }
-    .label { font-weight: normal; font-size: 11px; text-align: right; }
+    .totals-table td { padding: 2px 10px; text-align: right; border: none; font-weight: 900; font-size: ${tipo === 'cupom' ? '14px' : '20px'}; color: #000; }
+    .label { font-weight: normal; font-size: ${tipo === 'cupom' ? '12px' : '16px'}; text-align: right; }
     </style>
     <div class="print-area-container">
-        <div class="print-documento" style="width:${tipo==='cupom'?'80mm':'180mm'}; margin:0 auto; padding:12px 10px; font-family:Arial,sans-serif; text-align:center; color:#000;">
+        <div class="print-documento" data-tipo="${tipo}" style="width:${tipo==='cupom'?'80mm':'min(820px, 100%)'}; margin:0 auto; padding:16px 14px; font-family:Arial,sans-serif; text-align:center; color:#000; font-size:${tipo==='cupom'?'12px':'16px'};">
             ${headerLayout}
             <div class="title-lg" style="margin-top:10px;">${titulo}</div>
             <div class="text-left" style="margin-top:10px; border-bottom:1px solid #000; padding-bottom:5px;">
@@ -188,6 +188,135 @@
       return `extrato_${base}_${data}.${ext}`;
   }
 
+  function _opcoesCapturaNota(area) {
+      const nota = area.classList && area.classList.contains('print-documento') ? area : area.querySelector('.print-documento');
+      const cupom = nota && nota.getAttribute('data-tipo') === 'cupom';
+      return {
+          scale: 3,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          letterRendering: false,
+          windowWidth: 1100,
+          onclone: function (doc) {
+              const clone = doc.querySelector('.print-documento');
+              const caixa = doc.querySelector('.print-area-container');
+              if (caixa) {
+                  caixa.style.maxWidth = 'none';
+                  caixa.style.width = 'auto';
+              }
+              if (clone) {
+                  clone.style.width = cupom ? '420px' : '860px';
+                  clone.style.maxWidth = clone.style.width;
+                  clone.style.margin = '0';
+                  clone.style.color = '#000';
+              }
+              const estilo = doc.createElement('style');
+              estilo.textContent = '.print-documento *{font-size:18px !important}.main-table th,.main-table td{font-size:18px !important;color:#000 !important}.totals-table td{font-size:24px !important}.title-lg{font-size:26px !important;color:#000 !important}.label{font-size:18px !important}';
+              doc.head.appendChild(estilo);
+          }
+      };
+  }
+
+  function _capturarNotaHd() {
+      const area = _obterAreaImpressao();
+      if (!area || !area.innerHTML.trim()) return Promise.reject(new Error('Nenhum extrato aberto.'));
+      if (typeof html2canvas === 'undefined') return Promise.reject(new Error('Biblioteca de imagem indisponível.'));
+      return html2canvas(area, _opcoesCapturaNota(area)).then(canvas => recortarFundoBrancoCanvas(canvas, 28));
+  }
+
+  function _fatiarNota(canvas) {
+      const alturaPagina = Math.max(1, Math.floor(canvas.width * (281 / 194)));
+      const fatias = [];
+      for (let y = 0; y < canvas.height; y += alturaPagina) {
+          const h = Math.min(alturaPagina, canvas.height - y);
+          const parte = document.createElement('canvas');
+          parte.width = canvas.width;
+          parte.height = h;
+          const ctx = parte.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, parte.width, parte.height);
+          ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+          fatias.push(parte.toDataURL('image/jpeg', 0.97));
+      }
+      return fatias;
+  }
+
+  function _imprimirCanvasNota(canvas) {
+      const urls = _fatiarNota(canvas);
+      let frame = document.getElementById('frame-nota-hd');
+      if (!frame) {
+          frame = document.createElement('iframe');
+          frame.id = 'frame-nota-hd';
+          frame.setAttribute('aria-hidden', 'true');
+          frame.style.cssText = 'position:fixed;width:0;height:0;border:0;left:0;top:0';
+          document.body.appendChild(frame);
+      }
+      const doc = frame.contentWindow.document;
+      const imagens = urls.map(url => '<img src="' + url + '">').join('');
+      doc.open();
+      doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Notinha</title><style>@page{size:A4;margin:8mm}html,body{margin:0;padding:0;background:#fff}img{width:100%;height:auto;display:block;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>' + imagens + '</body></html>');
+      doc.close();
+      const disparar = function () {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+      };
+      const imgs = doc.images;
+      if (!imgs.length || imgs[imgs.length - 1].complete) disparar();
+      else imgs[imgs.length - 1].onload = disparar;
+  }
+
+  function imprimirNotaHd() {
+      const area = _obterAreaImpressao();
+      if (!area || !area.innerHTML.trim()) {
+          return Swal.fire('Aviso', 'Nenhum extrato aberto para imprimir.', 'warning');
+      }
+      Swal.fire({ title: 'Gerando impressão...', text: 'A notinha sai nítida, em HD.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      _capturarNotaHd().then(canvas => {
+          _imprimirCanvasNota(canvas);
+          Swal.close();
+      }).catch(err => {
+          Swal.fire('Erro', 'Não foi possível imprimir: ' + err.message, 'error');
+      });
+  }
+
+  let _printNotaAndamento = false;
+  document.addEventListener('keyup', function (evento) {
+      if (evento.key !== 'PrintScreen') return;
+      const overlay = document.getElementById('printOverlay');
+      if (!overlay || overlay.style.display !== 'block') return;
+      if (_printNotaAndamento) return;
+      _printNotaAndamento = true;
+      Swal.fire({ title: 'Gerando print da notinha...', text: 'A conta sai nítida, sem desfocar.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      const promessa = _capturarNotaHd().then(canvas => new Promise((resolve, reject) => {
+          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('sem imagem')), 'image/png');
+      }));
+      if (navigator.clipboard && window.ClipboardItem) {
+          navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]).catch(() => {});
+      }
+      promessa.then(blob => {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = _nomeArquivoImpressao('png');
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          const copiar = () => {
+              if (!navigator.clipboard || !window.ClipboardItem) return;
+              navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).catch(() => {});
+          };
+          copiar();
+          setTimeout(copiar, 600);
+          Swal.fire('Pronto!', 'Print da notinha salvo em HD. Abra o arquivo baixado ou cole com Ctrl+V.', 'success');
+      }).catch(err => {
+          Swal.fire('Erro', 'Não foi possível gerar o print: ' + err.message, 'error');
+      }).finally(() => {
+          _printNotaAndamento = false;
+      });
+  });
+
   function salvarImpressaoJPEG() {
       const area = _obterAreaImpressao();
       if (!area || !area.innerHTML.trim()) {
@@ -195,7 +324,7 @@
       }
       Swal.fire({ title: 'Gerando JPEG...', text: 'Aguarde, gerando em alta qualidade...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
       setTimeout(() => {
-          html2canvas(area, opcoesHtml2CanvasAltaQualidade(area)).then(canvas => {
+          _capturarNotaHd().then(canvas => {
               const cupom = recortarFundoBrancoCanvas(canvas, 28);
               canvasParaJpegBlob(cupom, blob => {
                   const link = document.createElement('a');
@@ -203,7 +332,7 @@
                   link.href = URL.createObjectURL(blob);
                   link.click();
                   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-                  Swal.fire('Pronto!', 'JPEG salvo só com o cupom.', 'success');
+                  Swal.fire('Pronto!', 'Notinha salva em HD, com a letra nítida.', 'success');
               });
           }).catch(err => {
               Swal.fire('Erro', 'Não foi possível gerar o JPEG: ' + err.message, 'error');
@@ -221,7 +350,7 @@
       }
       Swal.fire({ title: 'Gerando PDF...', text: 'Aguarde, gerando em alta qualidade...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
       setTimeout(() => {
-          html2canvas(area, opcoesHtml2CanvasAltaQualidade(area)).then(canvas => {
+          _capturarNotaHd().then(canvas => {
               const imgData = canvasParaJpegDataUrl(canvas);
               const { jsPDF } = window.jspdf;
               const pdf = new jsPDF('p', 'mm', 'a4');
